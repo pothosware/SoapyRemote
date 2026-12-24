@@ -311,7 +311,16 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         //parse args for buffer configuration
         size_t mtu = SOAPY_REMOTE_DEFAULT_ENDPOINT_MTU;
         const auto mtuIt = args.find(SOAPY_REMOTE_KWARG_MTU);
-        if (mtuIt != args.end()) mtu = size_t(std::stod(mtuIt->second));
+        if (mtuIt != args.end())
+        {
+            const double mtuArg = std::stod(mtuIt->second);
+            // written so that NaN is rejected as well
+            if (not (mtuArg >= 0 and mtuArg <= SOAPY_REMOTE_MAX_ENDPOINT_MTU))
+            {
+                throw std::runtime_error("SoapyRemote::setupStream() -- MTU out of range: " + mtuIt->second);
+            }
+            mtu = size_t(mtuArg);
+        }
 
         size_t window = SOAPY_REMOTE_DEFAULT_ENDPOINT_WINDOW;
         const auto windowIt = args.find(SOAPY_REMOTE_KWARG_WINDOW);
@@ -325,6 +334,16 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         const auto protIt = args.find(SOAPY_REMOTE_KWARG_PROT);
         if (protIt != args.end()) prot = protIt->second;
         const bool datagramMode = (prot == "udp");
+
+        //the client controls the MTU, channels, and format:
+        //one datagram must hold at least one element per channel
+        const size_t elemSize = SoapySDR::formatToSize(format);
+        const size_t overhead = SoapyStreamEndpoint::getOverhead();
+        if (channels.empty() or elemSize == 0 or mtu <= overhead or
+            (mtu - overhead)/channels.size()/elemSize == 0)
+        {
+            throw std::runtime_error("SoapyRemote::setupStream() -- invalid channels, format, or MTU");
+        }
 
         //create stream
         auto stream = _dev->setupStream(direction, format, channels, args);

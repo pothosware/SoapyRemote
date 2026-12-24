@@ -16,6 +16,9 @@ class SoapyRPCSocket;
 class SOAPY_REMOTE_API SoapyStreamEndpoint
 {
 public:
+    //! Bytes of the MTU taken by the network and datagram headers
+    static size_t getOverhead(void);
+
     SoapyStreamEndpoint(
         SoapyRPCSocket &streamSock,
         SoapyRPCSocket &statusSock,

@@ -33,6 +33,9 @@
  */
 #define SOAPY_REMOTE_DEFAULT_ENDPOINT_MTU 1500
 
+//! Largest endpoint MTU that the server accepts from a client
+#define SOAPY_REMOTE_MAX_ENDPOINT_MTU (16*1024*1024)
+
 /*!
  * Stream args key to set the very large socket buffer size in bytes.
  * This sets the socket buffer size as well as the flow control window.

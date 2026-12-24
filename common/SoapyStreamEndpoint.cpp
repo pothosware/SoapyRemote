@@ -27,6 +27,11 @@ struct StreamDatagramHeader
     long long time; //!< time associated with this datagram
 };
 
+size_t SoapyStreamEndpoint::getOverhead(void)
+{
+    return PROTO_HEADER_SIZE + HEADER_SIZE;
+}
+
 SoapyStreamEndpoint::SoapyStreamEndpoint(
     SoapyRPCSocket &streamSock,
     SoapyRPCSocket &statusSock,

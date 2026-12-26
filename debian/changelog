@@ -1,3 +1,9 @@
+soapyremote (0.5.5-1) unstable; urgency=high
+
+  * Release 0.5.5 (2026-12-26)
+
+ -- Christian W. Zuckschwerdt <zany@triq.net>  Sat, 26 Dec 2026 14:00:00 -0000
+
 soapyremote (0.5.4-1) unstable; urgency=high
 
   * Release 0.5.4 (2026-11-13)

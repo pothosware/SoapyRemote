@@ -1,3 +1,8 @@
+Release 0.5.5 (2026-12-26)
+==========================
+
+- server: validate MTU, channels, and format in setupStream
+
 Release 0.5.4 (2026-11-13)
 ==========================
 

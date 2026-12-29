@@ -353,6 +353,7 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         data.streamId = _nextStreamId++;
         data.device = _dev;
         data.stream = stream;
+        data.direction = direction;
         data.format = format;
         for (const auto chan : channels) data.chanMask |= (1 << chan);
         data.priority = priority;
@@ -438,12 +439,6 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
             datagramMode, direction == SOAPY_SDR_TX, channels.size(),
             SoapySDR::formatToSize(format), mtu, window);
 
-        //start worker thread, this is not backwards,
-        //receive from device means using a send endpoint
-        //transmit to device means using a recv endpoint
-        if (direction == SOAPY_SDR_RX) data.startSendThread();
-        if (direction == SOAPY_SDR_TX) data.startRecvThread();
-        data.startStatThread();
 
         packer & data.streamId;
         packer & serverBindPort;
@@ -479,7 +474,20 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         unpacker & numElems;
 
         auto &data = _streamData.at(streamId);
-        packer & _dev->activateStream(data.stream, flags, timeNs, size_t(numElems));
+        const bool wasRunning = data.threadsRunning();
+        data.stopThreads();
+        int ret = 0;
+        try
+        {
+            ret = _dev->activateStream(data.stream, flags, timeNs, size_t(numElems));
+        }
+        catch (...)
+        {
+            if (wasRunning) data.startThreads();
+            throw;
+        }
+        if (ret == 0 or wasRunning) data.startThreads();
+        packer & ret;
     } break;
 
     ////////////////////////////////////////////////////////////////////
@@ -494,7 +502,23 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         unpacker & timeNs;
 
         auto &data = _streamData.at(streamId);
-        packer & _dev->deactivateStream(data.stream, flags, timeNs);
+        const bool wasRunning = data.threadsRunning();
+        data.stopThreads();
+        int ret = 0;
+        try
+        {
+            ret = _dev->deactivateStream(data.stream, flags, timeNs);
+        }
+        catch (...)
+        {
+            if (wasRunning) data.startThreads();
+            throw;
+        }
+        if (wasRunning and (ret != 0 or (flags & SOAPY_SDR_HAS_TIME) != 0))
+        {
+            data.startThreads();
+        }
+        packer & ret;
     } break;
 
     ////////////////////////////////////////////////////////////////////

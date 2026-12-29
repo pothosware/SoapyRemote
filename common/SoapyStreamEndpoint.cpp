@@ -363,7 +363,12 @@ void SoapyStreamEndpoint::releaseSend(const size_t handle, const int numElemsOrE
             SoapySDR::logf(SOAPY_SDR_ERROR, "StreamEndpoint::releaseSend(%d bytes), FAILED %d", int(bytes), ret);
         }
     }
-
+    this->releaseSend(handle);
+}
+void SoapyStreamEndpoint::releaseSend(const size_t handle)
+{
+    auto &data = _buffData[handle];
+    data.acquired = false;
     //actually release in order of handle index
     while (_numHandlesAcquired != 0)
     {

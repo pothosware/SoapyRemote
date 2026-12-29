@@ -25,6 +25,7 @@ void incrementBuffs(std::vector<T> &buffs, size_t numElems, size_t elemSize)
 ServerStreamData::ServerStreamData(void):
     device(nullptr),
     stream(nullptr),
+    direction(-1),
     chanMask(0),
     priority(0.0),
     streamId(-1),
@@ -33,15 +34,30 @@ ServerStreamData::ServerStreamData(void):
     endpoint(nullptr),
     streamThread(nullptr),
     statusThread(nullptr),
-    done(true)
+    done(true),
+    statusSupported(true),
+    prioWarned(false)
 {
     return;
 }
 
 ServerStreamData::~ServerStreamData(void)
 {
+    this->stopThreads();
+    delete endpoint;
     delete streamSock;
     delete statusSock;
+}
+
+void ServerStreamData::startThreads(void)
+{
+    if (endpoint == nullptr) return;
+    if (this->threadsRunning()) return;
+    //receive from device means using a send endpoint
+    //transmit to device means using a recv endpoint
+    if (direction == SOAPY_SDR_RX) this->startSendThread();
+    if (direction == SOAPY_SDR_TX) this->startRecvThread();
+    if (statusSupported) this->startStatThread();
 }
 
 void ServerStreamData::startSendThread(void)
@@ -72,24 +88,34 @@ void ServerStreamData::stopThreads(void)
     {
         streamThread->join();
         delete streamThread;
+        streamThread = nullptr;
     }
     if (statusThread != nullptr)
     {
         statusThread->join();
         delete statusThread;
+        statusThread = nullptr;
     }
 }
 
-static void setThreadPrioWithLogging(const double priority)
+bool ServerStreamData::threadsRunning(void) const
+{
+    return streamThread != nullptr or statusThread != nullptr;
+}
+
+void ServerStreamData::applyThreadPrio(void)
 {
     const auto errorMsg = setThreadPrio(priority);
-    if (not errorMsg.empty()) SoapySDR::logf(SOAPY_SDR_WARNING,
-        "Set thread priority %g failed: %s", priority, errorMsg.c_str());
+    if (not errorMsg.empty() and not prioWarned.exchange(true))
+    {
+        SoapySDR::logf(SOAPY_SDR_WARNING,
+            "Set thread priority %g failed: %s", priority, errorMsg.c_str());
+    }
 }
 
 void ServerStreamData::recvEndpointWork(void)
 {
-    setThreadPrioWithLogging(priority);
+    this->applyThreadPrio();
     assert(endpoint != nullptr);
     assert(endpoint->getElemSize() != 0);
     assert(endpoint->getNumChans() != 0);
@@ -110,6 +136,7 @@ void ServerStreamData::recvEndpointWork(void)
     while (not done)
     {
         if (not endpoint->waitRecv(SOAPY_REMOTE_SOCKET_TIMEOUT_US)) continue;
+        if (done) break;
         ret = endpoint->acquireRecv(handle, buffs.data(), flags, timeNs);
         if (ret < 0)
         {
@@ -146,7 +173,7 @@ void ServerStreamData::recvEndpointWork(void)
 
 void ServerStreamData::sendEndpointWork(void)
 {
-    setThreadPrioWithLogging(priority);
+    this->applyThreadPrio();
     assert(endpoint != nullptr);
     assert(endpoint->getElemSize() != 0);
     assert(endpoint->getNumChans() != 0);
@@ -168,6 +195,7 @@ void ServerStreamData::sendEndpointWork(void)
     while (not done)
     {
         if (not endpoint->waitSend(SOAPY_REMOTE_SOCKET_TIMEOUT_US)) continue;
+        if (done) break;
         ret = endpoint->acquireSend(handle, buffs.data());
         if (ret < 0)
         {
@@ -179,12 +207,14 @@ void ServerStreamData::sendEndpointWork(void)
         //In the next section we will continue the read with non-blocking.
         size_t elemsLeft = size_t(ret);
         size_t elemsRead = 0;
+        bool hasResult = false;
         while (not done)
         {
             flags = 0; //flags is an in/out parameter and must be cleared for consistency
             const size_t numElems = std::min(mtuElems, elemsLeft);
             ret = device->readStream(stream, buffs.data(), numElems, flags, timeNs, SOAPY_REMOTE_SOCKET_TIMEOUT_US);
             if (ret == SOAPY_SDR_TIMEOUT) continue;
+            hasResult = true;
             if (ret < 0)
             {
                 //ret will be propagated to remote endpoint
@@ -196,12 +226,19 @@ void ServerStreamData::sendEndpointWork(void)
             break;
         }
 
+        //stopped before any samples or error were read: return the buffer unsent
+        if (not hasResult)
+        {
+            endpoint->releaseSend(handle);
+            break;
+        }
+
         //fill remaining buffer with no timeout
         //This is a latency optimization to forward to the host ASAP,
         //but to use the full bandwidth when more data is available.
         //Do not allow this optimization when end of burst or single packet mode to preserve boundaries
         static const int trailingFlags(SOAPY_SDR_END_BURST | SOAPY_SDR_ONE_PACKET | SOAPY_SDR_END_ABRUPT);
-        if (elemsRead != 0 and elemsLeft != 0 and (flags & trailingFlags) == 0)
+        if (not done and elemsRead != 0 and elemsLeft != 0 and (flags & trailingFlags) == 0)
         {
             int flags1 = 0;
             long long timeNs1 = 0;
@@ -240,6 +277,10 @@ void ServerStreamData::statEndpointWork(void)
 
         //exit the thread if stream status is not supported
         //but only after reporting this to the local endpoint
-        if (ret == SOAPY_SDR_NOT_SUPPORTED) return;
+        if (ret == SOAPY_SDR_NOT_SUPPORTED)
+        {
+            statusSupported = false;
+            return;
+        }
     }
 }

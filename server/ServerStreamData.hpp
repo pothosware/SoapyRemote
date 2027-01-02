@@ -7,6 +7,7 @@
 #include <atomic>
 #include <string>
 #include <thread>
+#include <vector>
 
 class SoapyStreamEndpoint;
 
@@ -47,12 +48,14 @@ public:
     SoapyStreamEndpoint *endpoint;
 
     //hooks to start/stop work
-    void startThreads(void);
+    void startStreamThread(void);
     void startSendThread(void);
     void startRecvThread(void);
     void startStatThread(void);
     void stopThreads(void);
-    bool threadsRunning(void) const;
+    bool streamThreadRunning(void) const;
+    void discardRecv(void);
+    void flushStatus(void);
 
     //worker implementations
     void recvEndpointWork(void);
@@ -65,6 +68,14 @@ private:
     //worker thread for this stream
     std::thread *streamThread;
     std::thread *statusThread;
+
+    //pending TX buffer state preserved across worker restarts
+    bool recvActive;
+    size_t recvHandle;
+    int recvFlags;
+    long long recvTimeNs;
+    size_t recvElemsLeft;
+    std::vector<const void *> recvBuffs;
 
     //signal done to the thread
     std::atomic<bool> done;

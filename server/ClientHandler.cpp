@@ -439,6 +439,8 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
             datagramMode, direction == SOAPY_SDR_TX, channels.size(),
             SoapySDR::formatToSize(format), mtu, window);
 
+        //start status thread; data worker starts on activateStream()
+        data.startStatThread();
 
         packer & data.streamId;
         packer & serverBindPort;
@@ -474,7 +476,7 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         unpacker & numElems;
 
         auto &data = _streamData.at(streamId);
-        const bool wasRunning = data.threadsRunning();
+        const bool wasStreamRunning = data.streamThreadRunning();
         data.stopThreads();
         int ret = 0;
         try
@@ -483,10 +485,12 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         }
         catch (...)
         {
-            if (wasRunning) data.startThreads();
+            if (wasStreamRunning) data.startStreamThread();
+            data.startStatThread();
             throw;
         }
-        if (ret == 0 or wasRunning) data.startThreads();
+        if (ret == 0 or wasStreamRunning) data.startStreamThread();
+        data.startStatThread();
         packer & ret;
     } break;
 
@@ -502,8 +506,9 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         unpacker & timeNs;
 
         auto &data = _streamData.at(streamId);
-        const bool wasRunning = data.threadsRunning();
+        const bool wasStreamRunning = data.streamThreadRunning();
         data.stopThreads();
+        data.flushStatus();
         int ret = 0;
         try
         {
@@ -511,13 +516,19 @@ bool SoapyClientHandler::handleOnce(SoapyRPCUnpacker &unpacker, SoapyRPCPacker &
         }
         catch (...)
         {
-            if (wasRunning) data.startThreads();
+            if (wasStreamRunning) data.startStreamThread();
+            data.startStatThread();
             throw;
         }
-        if (wasRunning and (ret != 0 or (flags & SOAPY_SDR_HAS_TIME) != 0))
+        if (ret != 0 or (flags & SOAPY_SDR_HAS_TIME) != 0)
         {
-            data.startThreads();
+            if (wasStreamRunning) data.startStreamThread();
         }
+        else
+        {
+            data.discardRecv();
+        }
+        data.startStatThread();
         packer & ret;
     } break;
 

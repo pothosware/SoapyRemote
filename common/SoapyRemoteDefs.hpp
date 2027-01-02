@@ -72,6 +72,9 @@
 //! Use this timeout for every socket poll loop
 #define SOAPY_REMOTE_SOCKET_TIMEOUT_US (100*1000) //100 ms
 
+//! Use a short poll timeout for stream status so stopping workers does not stall streaming
+#define SOAPY_REMOTE_STATUS_TIMEOUT_US (5*1000) //5 ms
+
 //! Backlog count for the server socket listen
 #define SOAPY_REMOTE_LISTEN_BACKLOG 100
 

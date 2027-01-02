@@ -4,9 +4,10 @@
 #pragma once
 #include "SoapyRPCSocket.hpp"
 #include "ThreadPrioHelper.hpp"
-#include <csignal> //sig_atomic_t
+#include <atomic>
 #include <string>
 #include <thread>
+#include <vector>
 
 class SoapyStreamEndpoint;
 
@@ -29,6 +30,7 @@ public:
 
     SoapySDR::Device *device;
     SoapySDR::Stream *stream;
+    int direction;
     std::string format;
     size_t chanMask;
     double priority;
@@ -46,10 +48,14 @@ public:
     SoapyStreamEndpoint *endpoint;
 
     //hooks to start/stop work
+    void startStreamThread(void);
     void startSendThread(void);
     void startRecvThread(void);
     void startStatThread(void);
     void stopThreads(void);
+    bool streamThreadRunning(void) const;
+    void discardRecv(void);
+    void flushStatus(void);
 
     //worker implementations
     void recvEndpointWork(void);
@@ -57,10 +63,22 @@ public:
     void statEndpointWork(void);
 
 private:
+    void applyThreadPrio(void);
+
     //worker thread for this stream
     std::thread *streamThread;
     std::thread *statusThread;
 
+    //pending TX buffer state preserved across worker restarts
+    bool recvActive;
+    size_t recvHandle;
+    int recvFlags;
+    long long recvTimeNs;
+    size_t recvElemsLeft;
+    std::vector<const void *> recvBuffs;
+
     //signal done to the thread
-    sig_atomic_t done;
+    std::atomic<bool> done;
+    std::atomic<bool> statusSupported;
+    std::atomic<bool> prioWarned;
 };

@@ -106,6 +106,11 @@ public:
      */
     void releaseSend(const size_t handle, const int numElemsOrErr, int &flags, const long long timeNs);
 
+    /*!
+     * Release an acquired send buffer without transmitting.
+     */
+    void releaseSend(const size_t handle);
+
     /*******************************************************************
      * status endpoint API -- used by both directions
      ******************************************************************/
